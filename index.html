@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>3D 羽毛球发球动力学仿真系统 (BWF 官方规则版)</title>
+    <!-- 引入高科技字体 Orbitron 和现代阅读字体 Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Orbitron:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <!-- 引入自定义样式表 -->
+    <link rel="stylesheet" href="index.css">
+    <!-- 导入 Three.js 核心库与 OrbitControls 视角控制插件 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <div id="app-container">
+        <!-- 移动端悬浮折叠控制栏 -->
+        <div id="mobile-toggle-bar">
+            <button id="btn-toggle-ctrl" class="float-toggle-btn">⚙️ 控制</button>
+            <button id="btn-toggle-cam" class="float-toggle-btn">👁 视角</button>
+            <button id="btn-toggle-stats" class="float-toggle-btn">📊 数据</button>
+        </div>
+
+        <!-- 3D 渲染画布容器 -->
+        <div id="canvas-container"></div>
+
+        <!-- 顶部 HUD 实时裁判判定面板 -->
+        <div id="hud-panel" class="glass-card">
+            <div class="hud-item main-status">
+                <span class="label">当前判定状态</span>
+                <span id="referee-judgment" class="value text-glow-green">就绪 READY</span>
+            </div>
+            <div class="hud-item height-check">
+                <span class="label">BWF发球高度 (≤1.15m)</span>
+                <span id="height-status-indicator" class="value text-glow-green">0.00 m</span>
+            </div>
+            <div class="hud-item success-rate">
+                <span class="label">发球成功率</span>
+                <span id="stats-success-rate" class="value text-glow-blue">100%</span>
+            </div>
+        </div>
+
+        <!-- 左侧参数调节面板 -->
+        <div id="control-panel" class="glass-card scrollbar-custom">
+            <div class="panel-header">
+                <h2>发球物理参数控制台</h2>
+                <p class="subtitle">BWF 官方规则三维动力学仿真系统</p>
+            </div>
+
+            <!-- 发球模式选择 -->
+            <div class="control-group">
+                <label class="group-title">1. 发球模式与规则</label>
+                <div class="toggle-buttons">
+                    <label class="toggle-btn">
+                        <input type="radio" name="game-mode" value="singles" checked>
+                        <span>单打 (Singles)</span>
+                    </label>
+                    <label class="toggle-btn">
+                        <input type="radio" name="game-mode" value="doubles">
+                        <span>双打 (Doubles)</span>
+                    </label>
+                </div>
+                <div class="toggle-buttons" style="margin-top: 10px;">
+                    <label class="toggle-btn">
+                        <input type="radio" name="serve-court" value="right" checked>
+                        <span>右半区发球 (Right)</span>
+                    </label>
+                    <label class="toggle-btn">
+                        <input type="radio" name="serve-court" value="left">
+                        <span>左半区发球 (Left)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 发球站位调节 (X, Z 轴) -->
+            <div class="control-group">
+                <label class="group-title">2. 发球人站位控制</label>
+                
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>左右位置 (X 轴)</span>
+                        <span id="val-server-x" class="val-display">1.00 m</span>
+                    </div>
+                    <input type="range" id="slider-server-x" min="-2.8" max="-0.1" step="0.05" value="-1.0">
+                    <div class="fine-tune-group" data-target="slider-server-x" data-step="0.05">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <span class="range-info">靠近中线 ─── 靠近边线</span>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>前后位置 (Z 轴)</span>
+                        <span id="val-server-z" class="val-display">-2.50 m</span>
+                    </div>
+                    <input type="range" id="slider-server-z" min="-6.5" max="-2.0" step="0.05" value="-2.5">
+                    <div class="fine-tune-group" data-target="slider-server-z" data-step="0.05">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <span class="range-info">靠近底线 ─── 靠近前发球线</span>
+                </div>
+            </div>
+
+            <!-- 击球高度调节 (Y 轴) -->
+            <div class="control-group warning-glow-border" id="height-group">
+                <label class="group-title" id="height-group-title">3. 击球瞬间高度 (BWF 限高 1.15m)</label>
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>击球高度 (Y 轴)</span>
+                        <span id="val-server-y" class="val-display value-alert-green">1.00 m</span>
+                    </div>
+                    <input type="range" id="slider-server-y" min="0.5" max="1.5" step="0.01" value="1.00">
+                    <div class="fine-tune-group" data-target="slider-server-y" data-step="0.01">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <div id="height-warning-msg" class="warning-text-hidden">⚠️ 已超出 BWF 官方限高 1.15m，击球将立即判定违例！</div>
+                </div>
+            </div>
+
+            <!-- 发球角度调节 (水平 Yaw, 垂直 Pitch) -->
+            <div class="control-group">
+                <label class="group-title">4. 发球瞄准角度</label>
+                
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>水平偏角 (Yaw)</span>
+                        <span id="val-angle-yaw" class="val-display">0.0°</span>
+                    </div>
+                    <input type="range" id="slider-angle-yaw" min="-30" max="30" step="0.5" value="0">
+                    <div class="fine-tune-group" data-target="slider-angle-yaw" data-step="0.5">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <span class="range-info">👈 偏向左侧 ─── 偏向右侧 👉</span>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>垂直仰角 (Pitch)</span>
+                        <span id="val-angle-pitch" class="val-display">25.0°</span>
+                    </div>
+                    <input type="range" id="slider-angle-pitch" min="-10" max="80" step="0.1" value="25">
+                    <div class="fine-tune-group" data-target="slider-angle-pitch" data-step="0.5">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <span class="range-info">🔽 往下平冲 ─── 往上高远 🔼</span>
+                </div>
+            </div>
+
+            <!-- 发球力度与环境物理 -->
+            <div class="control-group">
+                <label class="group-title">5. 击球力度与环境物理</label>
+                
+                <!-- 上海低海拔球速选择 -->
+                <div class="slider-container" style="margin-bottom: 15px;">
+                    <div class="slider-header">
+                        <span>球速型号 (上海低海拔地区)</span>
+                    </div>
+                    <div class="toggle-buttons" style="margin-top: 5px;">
+                        <label class="toggle-btn">
+                            <input type="radio" name="shuttle-speed" value="77" checked>
+                            <span>77速 (标准-春秋用)</span>
+                        </label>
+                        <label class="toggle-btn">
+                            <input type="radio" name="shuttle-speed" value="76">
+                            <span>76速 (偏慢-夏日用)</span>
+                        </label>
+                    </div>
+                    <span class="range-info" style="margin-top: 6px;">上海(海拔~4m)：77速阻力Cd为0.160，76速阻力Cd为0.172</span>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>发球初速度 (V0)</span>
+                        <span id="val-serve-v0" class="val-display">8.0 m/s</span>
+                    </div>
+                    <input type="range" id="slider-serve-v0" min="3.0" max="32.0" step="0.2" value="8.0">
+                    <div class="fine-tune-group" data-target="slider-serve-v0" data-step="0.2">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <span class="range-info">网前小球 ─── 后场高远 ─── 平射冲球</span>
+                </div>
+
+                <div class="slider-container">
+                    <div class="slider-header">
+                        <span>空气阻力系数 (Cd)</span>
+                        <span id="val-drag-coeff" class="val-display">0.160</span>
+                    </div>
+                    <input type="range" id="slider-drag-coeff" min="0.08" max="0.25" step="0.002" value="0.16">
+                    <div class="fine-tune-group" data-target="slider-drag-coeff" data-step="0.002">
+                        <button class="fine-tune-btn" data-dir="-1">-</button>
+                        <span class="fine-tune-label">微调</span>
+                        <button class="fine-tune-btn" data-dir="1">+</button>
+                    </div>
+                    <span class="range-info">上海77速 (0.160) ─── 上海76速 (0.172)</span>
+                </div>
+            </div>
+
+            <!-- 发球操作区 -->
+            <div class="action-container">
+                <button id="btn-serve" class="btn-primary animate-pulse">发球 (SERVE)</button>
+                <button id="btn-reset" class="btn-secondary">🔄 重置状态</button>
+            </div>
+        </div>
+
+        <!-- 右下角视角控制面板 -->
+        <div id="camera-panel" class="glass-card">
+            <span class="panel-tag">视角切换</span>
+            <div class="btn-group-grid">
+                <button id="cam-server" class="btn-cam active">发球人视角</button>
+                <button id="cam-umpire" class="btn-cam">裁判视角</button>
+                <button id="cam-top" class="btn-cam">上帝视角</button>
+                <button id="cam-receiver" class="btn-cam">接发球视角</button>
+            </div>
+            <div class="view-tip">💡 提示：在屏幕任意处拖动鼠标可自由环绕，滚轮可缩放</div>
+        </div>
+
+        <!-- 右侧底部实时数据报表 & 历史成绩统计 -->
+        <div id="stats-panel" class="glass-card scrollbar-custom">
+            <div class="stats-header">
+                <h3>动力学实时反馈与历史</h3>
+                <span id="btn-clear-stats" class="action-link">清空记录</span>
+            </div>
+            
+            <div class="live-metrics-grid">
+                <div class="metric-card">
+                    <span class="metric-label">飞行时间</span>
+                    <span id="metric-flight-time" class="metric-value">0.00 s</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">最大飞行高度</span>
+                    <span id="metric-peak-height" class="metric-value">0.00 m</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">落地速度</span>
+                    <span id="metric-landing-speed" class="metric-value">0.00 m/s</span>
+                </div>
+                <div class="metric-card">
+                    <span class="metric-label">落点距离(Z轴)</span>
+                    <span id="metric-landing-dist" class="metric-value">0.00 m</span>
+                </div>
+            </div>
+
+            <div class="history-table-container">
+                <table id="history-table">
+                    <thead>
+                        <tr>
+                            <th>序号</th>
+                            <th>模式</th>
+                            <th>初速</th>
+                            <th>角度</th>
+                            <th>高度</th>
+                            <th>落点Z</th>
+                            <th>判定</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-tbody">
+                        <tr class="placeholder-row">
+                            <td colspan="7">暂无发球记录，调节左侧滑块并点击发球吧！</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 规则说明卡片，浮动在下方 -->
+    <div id="rules-float-info" class="glass-card">
+        <span class="rule-title"> BWF 官方发球判定速览</span>
+        <ul class="rule-list">
+            <li><strong>高度限制</strong>：击球瞬间整个羽毛球必须在 <strong>1.15米</strong> 以下，否则判定 <em>Height Fault</em>。</li>
+            <li><strong>斜角飞行</strong>：必须从自己发球区飞过网，并落在斜对角的接发球区内，否则判定 <em>Wrong Court</em>。</li>
+            <li><strong>前界(短球)</strong>：必须飞过前发球线（距网 <strong>1.98米</strong>），否则判定 <em>Short Out</em>。</li>
+            <li><strong>后界(长球)</strong>：单打以底线（距网 <strong>6.70米</strong>）为准；双打以后发球线（距网 <strong>5.94米</strong>）为准，超出判定 <em>Long Out</em>。</li>
+        </ul>
+    </div>
+
+    <!-- 移动端视角切换面板 (仅在移动端显示) -->
+    <div id="mobile-camera-panel" class="glass-card">
+        <span class="panel-tag">视角切换</span>
+        <div class="btn-group-grid">
+            <button id="cam-server-mobile" class="btn-cam active">发球人</button>
+            <button id="cam-umpire-mobile" class="btn-cam">裁判</button>
+            <button id="cam-top-mobile" class="btn-cam">俯视</button>
+            <button id="cam-receiver-mobile" class="btn-cam">接球人</button>
+        </div>
+    </div>
+
+    <!-- 触摸手势提示 (首次访问时显示) -->
+    <div id="touch-hint-overlay" class="touch-hint-overlay">
+        <div class="touch-hint-card">
+            <h3>🖐 触控操作指南</h3>
+            <div class="touch-hint-item">
+                <span class="hint-icon">👆</span>
+                <span>单指拖动：旋转 3D 视角</span>
+            </div>
+            <div class="touch-hint-item">
+                <span class="hint-icon">🤏</span>
+                <span>双指捏合：缩放场景</span>
+            </div>
+            <div class="touch-hint-item">
+                <span class="hint-icon">✌️</span>
+                <span>双指拖动：平移视角</span>
+            </div>
+            <div class="touch-hint-item">
+                <span class="hint-icon">👈</span>
+                <span>左右滑动面板边缘可关闭</span>
+            </div>
+            <button id="btn-dismiss-hint" class="btn-primary">知道了</button>
+        </div>
+    </div>
+
+    <!-- 运行主逻辑 JavaScript -->
+    <script src="main.js"></script>
+</body>
+</html>
